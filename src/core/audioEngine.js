@@ -46,11 +46,12 @@ export class AudioEngine {
       this.engineOsc1.start();
       this.engineOsc2.start();
 
-      // White noise buffer for tire screech & ocean surf
+      // White noise buffer for tire screech, ocean surf, and gunshots
       const bufLen = this.ctx.sampleRate * 2;
       const noiseBuf = this.ctx.createBuffer(1, bufLen, this.ctx.sampleRate);
       const data = noiseBuf.getChannelData(0);
       for (let i = 0; i < bufLen; i++) data[i] = Math.random() * 2 - 1;
+      this.noiseBuf = noiseBuf;
 
       // Tire screech bandpass
       const screechSrc = this.ctx.createBufferSource();
@@ -189,6 +190,133 @@ export class AudioEngine {
     g.connect(this.master);
     o.start(now);
     o.stop(now + 0.26);
+  }
+
+  playGunshot(weaponId) {
+    if (!this.unlocked || !this.enabled || !this.noiseBuf) return;
+    const now = this.ctx.currentTime;
+    const cfg = {
+      pistol:  { bp: 1550, q: 0.7, dur: 0.19, vol: 0.48, sub: 145, subDur: 0.09, tail: 0.28 },
+      smg:     { bp: 1850, q: 0.9, dur: 0.13, vol: 0.36, sub: 175, subDur: 0.06, tail: 0.18 },
+      rifle:   { bp: 1200, q: 0.55, dur: 0.24, vol: 0.56, sub: 118, subDur: 0.11, tail: 0.36 },
+      shotgun: { bp: 760,  q: 0.45, dur: 0.38, vol: 0.72, sub: 88,  subDur: 0.20, tail: 0.52 },
+    }[weaponId] || { bp: 1400, q: 0.7, dur: 0.2, vol: 0.45, sub: 140, subDur: 0.09, tail: 0.26 };
+
+    // 1. High-energy crack burst
+    const nSrc = this.ctx.createBufferSource();
+    nSrc.buffer = this.noiseBuf;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(cfg.bp * 1.4, now);
+    filter.frequency.exponentialRampToValueAtTime(cfg.bp * 0.45, now + cfg.dur);
+    filter.Q.value = cfg.q;
+    const nGain = this.ctx.createGain();
+    nGain.gain.setValueAtTime(cfg.vol, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + cfg.dur);
+    nSrc.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(this.master);
+    nSrc.start(now, Math.random() * 0.5);
+    nSrc.stop(now + cfg.dur + 0.02);
+
+    // 2. Low-end punch thump
+    const sub = this.ctx.createOscillator();
+    const sGain = this.ctx.createGain();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(cfg.sub * 1.35, now);
+    sub.frequency.exponentialRampToValueAtTime(34, now + cfg.subDur);
+    sGain.gain.setValueAtTime(cfg.vol * 0.75, now);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + cfg.subDur);
+    sub.connect(sGain);
+    sGain.connect(this.master);
+    sub.start(now);
+    sub.stop(now + cfg.subDur + 0.02);
+
+    // 3. Distant city echo tail
+    const echo = this.ctx.createBufferSource();
+    echo.buffer = this.noiseBuf;
+    const eFilter = this.ctx.createBiquadFilter();
+    eFilter.type = 'lowpass';
+    eFilter.frequency.value = 620;
+    const eGain = this.ctx.createGain();
+    eGain.gain.setValueAtTime(0.001, now + 0.05);
+    eGain.gain.linearRampToValueAtTime(cfg.vol * 0.16, now + 0.11);
+    eGain.gain.exponentialRampToValueAtTime(0.001, now + cfg.tail);
+    echo.connect(eFilter);
+    eFilter.connect(eGain);
+    eGain.connect(this.master);
+    echo.start(now + 0.04, Math.random() * 0.5);
+    echo.stop(now + cfg.tail + 0.05);
+
+    // 4. Shotgun pump-rack mechanical clack
+    if (weaponId === 'shotgun') {
+      const rackAt = now + 0.34;
+      for (const [off, freq] of [[0, 620], [0.11, 920]]) {
+        const cl = this.ctx.createOscillator();
+        const cg = this.ctx.createGain();
+        cl.type = 'square';
+        cl.frequency.setValueAtTime(freq, rackAt + off);
+        cl.frequency.exponentialRampToValueAtTime(220, rackAt + off + 0.045);
+        cg.gain.setValueAtTime(0.001, rackAt + off);
+        cg.gain.linearRampToValueAtTime(0.09, rackAt + off + 0.008);
+        cg.gain.exponentialRampToValueAtTime(0.001, rackAt + off + 0.06);
+        cl.connect(cg);
+        cg.connect(this.master);
+        cl.start(rackAt + off);
+        cl.stop(rackAt + off + 0.07);
+      }
+    }
+  }
+
+  playReload() {
+    if (!this.unlocked || !this.enabled) return;
+    const now = this.ctx.currentTime;
+    for (const [off, f1, f2] of [[0, 520, 260], [0.35, 380, 690], [0.62, 880, 440]]) {
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = 'square';
+      o.frequency.setValueAtTime(f1, now + off);
+      o.frequency.exponentialRampToValueAtTime(f2, now + off + 0.055);
+      g.gain.setValueAtTime(0.001, now + off);
+      g.gain.linearRampToValueAtTime(0.065, now + off + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, now + off + 0.065);
+      o.connect(g);
+      g.connect(this.master);
+      o.start(now + off);
+      o.stop(now + off + 0.075);
+    }
+  }
+
+  playDryFire() {
+    if (!this.unlocked || !this.enabled) return;
+    const now = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(1400, now);
+    o.frequency.exponentialRampToValueAtTime(520, now + 0.03);
+    g.gain.setValueAtTime(0.08, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+    o.connect(g);
+    g.connect(this.master);
+    o.start(now);
+    o.stop(now + 0.04);
+  }
+
+  playMelee() {
+    if (!this.unlocked || !this.enabled) return;
+    const now = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(160, now);
+    o.frequency.exponentialRampToValueAtTime(55, now + 0.14);
+    g.gain.setValueAtTime(0.24, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    o.connect(g);
+    g.connect(this.master);
+    o.start(now);
+    o.stop(now + 0.16);
   }
 }
 

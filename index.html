@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Vice Coast — 3D Open-World Sandbox (20 AI Agents)</title>
-  <meta name="description" content="A sunlit coastal open-world 3D driving and exploration sandbox inspired by Vice City featuring realistic GLB assets and 20 autonomous AI agents." />
+  <meta name="description" content="A sunlit coastal open-world 3D driving and action sandbox inspired by Vice City featuring realistic GLB assets, tactical weapons, and 20 autonomous AI agents." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Inter:wght@400;500;600;700&family=Outfit:wght@700;800;900&display=swap" rel="stylesheet" />
@@ -25,24 +25,24 @@
     </div>
   </div>
 
-  <!-- Title / Start Overlay (transparent over live 3D sunset world) -->
+  <!-- Title / Start Overlay -->
   <div id="title-screen" class="overlay title-screen hidden">
     <div class="title-scrim"></div>
     <div class="title-content">
       <div class="brand-kicker">OPEN WORLD • 20 AUTONOMOUS AI AGENTS</div>
       <div class="brand-title-lg">VICE <span>COAST</span></div>
-      <p class="title-meta">Real 3D GLB Vehicles · Art Deco Strip · Live Police, Racers &amp; Pedestrians</p>
+      <p class="title-meta">Real 3D GLB Vehicles · Tactical Arsenal · Realistic AI Police &amp; Strangers</p>
       <div class="title-actions">
         <button id="btn-play" class="btn-primary">PLAY</button>
         <button id="btn-play-drive" class="btn-ghost">SPAWN IN FERRARI</button>
       </div>
       <div class="controls-strip">
         <span><kbd>WASD</kbd> Move / Drive</span>
-        <span><kbd>F</kbd> Enter / Hijack Car</span>
-        <span><kbd>Space</kbd> Drift / Jump</span>
-        <span><kbd>Shift</kbd> Nitro / Sprint</span>
+        <span><kbd>LMB</kbd> Fire · <kbd>RMB</kbd> Aim</span>
+        <span><kbd>1–5</kbd>/<kbd>Q</kbd> Weapons</span>
+        <span><kbd>R</kbd> Reload</span>
+        <span><kbd>F</kbd> Enter / Hijack</span>
         <span><kbd>Tab</kbd> 20 Agents</span>
-        <span><kbd>V</kbd> Camera</span>
         <span><kbd>T</kbd> Time</span>
       </div>
     </div>
@@ -50,7 +50,7 @@
 
   <!-- In-Game HUD -->
   <div id="hud" class="hud hidden">
-    <!-- Top Left: Active Mission / Toast -->
+    <!-- Top Left -->
     <div class="hud-top-left">
       <div id="mission-chip" class="mission-chip hidden">
         <div class="mission-label" id="mission-label">STREET SPRINT</div>
@@ -59,7 +59,7 @@
       <div id="event-toast" class="event-toast hidden"></div>
     </div>
 
-    <!-- Top Right: Wanted, Cash, Utility Icons -->
+    <!-- Top Right -->
     <div class="hud-top-right">
       <div class="wanted-row" id="wanted-stars" aria-label="Wanted level">
         <span class="star" data-idx="1">★</span>
@@ -79,7 +79,18 @@
       </div>
     </div>
 
-    <!-- Bottom Left: Minimap Radar + Health / Armor Bars -->
+    <!-- Dynamic Center Crosshair + Hitmarker + Reload Ring -->
+    <div id="crosshair" class="crosshair hidden">
+      <i class="ch-line ch-top"></i>
+      <i class="ch-line ch-bot"></i>
+      <i class="ch-line ch-left"></i>
+      <i class="ch-line ch-right"></i>
+      <span class="ch-dot"></span>
+      <span id="hitmarker" class="hitmarker hidden"></span>
+      <div id="reload-ring" class="reload-ring hidden"><span id="reload-text">RELOADING</span></div>
+    </div>
+
+    <!-- Bottom Left: Minimap Radar + Health / Nitro Bars -->
     <div class="hud-bottom-left">
       <div class="minimap-wrap">
         <canvas id="minimap-canvas" width="224" height="224"></canvas>
@@ -93,10 +104,24 @@
       <div class="district-line" id="hud-district">OCEAN DRIVE · VICE BEACH</div>
     </div>
 
-    <!-- Center Prompt (Contextual: Enter Car / Start Race / Repair) -->
+    <!-- Center Prompt -->
     <div id="context-prompt" class="context-prompt hidden">
       <kbd id="prompt-key">F</kbd>
       <span id="prompt-text">Drive Ferrari 458</span>
+    </div>
+
+    <!-- Bottom Right: Weapon Card (On Foot) -->
+    <div id="weapon-hud" class="hud-bottom-right weapon-hud hidden">
+      <div class="weapon-top">
+        <span class="weapon-slot-badge" id="weapon-slot">2</span>
+        <span class="weapon-name" id="weapon-name">9MM TACTICAL</span>
+      </div>
+      <div class="weapon-ammo-row">
+        <span id="weapon-mag" class="ammo-mag">15</span>
+        <span class="ammo-sep">/</span>
+        <span id="weapon-res" class="ammo-res">120</span>
+      </div>
+      <div class="weapon-hint"><kbd>RMB</kbd> Aim · <kbd>LMB</kbd> Fire · <kbd>R</kbd> Reload · <kbd>Q</kbd> Wheel</div>
     </div>
 
     <!-- Bottom Right: Speedometer (Driving) -->
@@ -110,6 +135,14 @@
         <span class="car-name" id="vehicle-name">FERRARI 458</span>
       </div>
       <div class="car-hp-track"><div class="car-hp-fill" id="bar-car-hp"></div></div>
+    </div>
+
+    <!-- Radial / Quick Weapon Wheel (Q) -->
+    <div id="weapon-wheel" class="weapon-wheel hidden">
+      <div class="wheel-inner">
+        <div class="wheel-title">SELECT WEAPON</div>
+        <div class="wheel-grid" id="wheel-grid"></div>
+      </div>
     </div>
 
     <!-- Agent Inspector Drawer (Tab) -->
@@ -132,8 +165,16 @@
       <div id="agent-list" class="agent-list"></div>
     </aside>
 
-    <!-- Chase Overlay Tint (subtle vignette when wanted) -->
+    <!-- WASTED Respawn Overlay -->
+    <div id="wasted-screen" class="wasted-screen hidden">
+      <div class="wasted-title">WASTED</div>
+      <div class="wasted-sub">VCPD neutralized you · Hospital bill $500</div>
+      <button id="btn-respawn" class="btn-primary">RESPAWN</button>
+    </div>
+
+    <!-- Vignettes -->
     <div id="wanted-vignette" class="wanted-vignette hidden"></div>
+    <div id="damage-vignette" class="damage-vignette"></div>
     <div id="speed-vignette" class="speed-vignette"></div>
   </div>
 

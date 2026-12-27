@@ -8,7 +8,6 @@ export const MODEL_MANIFEST = {
   // Hero & Characters
   ferrari: './assets/models/ferrari.glb',
   soldier: './assets/models/soldier.glb',
-  michelle: './assets/models/michelle.glb',
   char_guard: './assets/models/char_guard.glb',
   flamingo: './assets/models/flamingo.glb',
 
@@ -206,8 +205,8 @@ export class AssetLoader {
       cloned.traverse((ch) => {
         if (ch.isMesh && ch.material) {
           ch.material = ch.material.clone();
-          // Subtle clothing/hue blend while preserving realism
-          ch.material.color.lerp(tint, 0.36);
+          // Distinct clothing/hue blend while preserving material shading
+          ch.material.color.lerp(tint, 0.50);
         }
       });
     }
@@ -232,11 +231,44 @@ export class AssetLoader {
 
     const mixer = new THREE.AnimationMixer(cloned);
     const actions = {};
-    for (const clip of gltf.animations) {
-      actions[clip.name.toLowerCase()] = mixer.clipAction(clip);
+    let clipNames = [];
+
+    if (key === 'michelle') {
+      // Retarget Soldier Mixamo Idle / Walk / Run (quaternion rotation tracks only)
+      // so pedestrians behave like normal humans instead of Samba-dancing!
+      const soldierGltf = this.models.get('soldier');
+      const boneNames = new Set();
+      cloned.traverse((n) => {
+        if (n.name) boneNames.add(n.name);
+      });
+      if (soldierGltf) {
+        for (const srcClip of soldierGltf.animations) {
+          const lower = srcClip.name.toLowerCase();
+          if (!['idle', 'walk', 'run'].includes(lower)) continue;
+          const tracks = srcClip.tracks
+            .filter((t) => {
+              const dot = t.name.lastIndexOf('.');
+              if (dot < 0) return false;
+              const nodeName = t.name.slice(0, dot);
+              const prop = t.name.slice(dot + 1);
+              return prop === 'quaternion' && boneNames.has(nodeName);
+            })
+            .map((t) => t.clone());
+          if (tracks.length > 0) {
+            const retargeted = new THREE.AnimationClip(srcClip.name, srcClip.duration, tracks);
+            actions[lower] = mixer.clipAction(retargeted);
+            clipNames.push(srcClip.name);
+          }
+        }
+      }
+    } else {
+      for (const clip of gltf.animations) {
+        actions[clip.name.toLowerCase()] = mixer.clipAction(clip);
+        clipNames.push(clip.name);
+      }
     }
 
-    return { group: wrap, model: cloned, mixer, actions, clipNames: gltf.animations.map((a) => a.name) };
+    return { group: wrap, model: cloned, mixer, actions, clipNames };
   }
 
   loadTexture(url, isColor = true, repeatX = 1, repeatY = 1) {

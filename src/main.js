@@ -16,6 +16,7 @@ import { HERO_CAR_SPAWN, WORLD } from './world/constants.js';
 import { VehicleEntity } from './entities/vehicle.js';
 import { PlayerController } from './entities/playerController.js';
 import { AgentManager } from './entities/agentManager.js';
+import { WeaponSystem } from './entities/weapons.js';
 import { MissionManager } from './gameplay/missions.js';
 import { HUD } from './ui/hud.js';
 
@@ -110,6 +111,8 @@ async function boot() {
   const agentMgr = new AgentManager(scene, assets, textures);
   agentMgr.vehicles.push(resortCar);
   const missions = new MissionManager(scene, audio, hud);
+  const weapons = new WeaponSystem(scene, audio, particles, hud);
+  player.setEquippedWeapon(weapons.current.id);
 
   // Apply initial sunset lamp states
   sky.applyPreset(0, world.lampMaterials);
@@ -136,6 +139,19 @@ async function boot() {
     hud.toast(`TRACKING: ${target.name} (${target.role} · ${target.state})`);
   };
 
+  hud.onWeaponSelect = (slotIdx) => {
+    weapons.selectSlot(slotIdx);
+    player.setEquippedWeapon(weapons.current.id);
+  };
+
+  hud.onRespawn = () => {
+    missions.cash = Math.max(0, missions.cash - 500);
+    missions.clearWanted();
+    player.respawn();
+    hud.setWasted(false);
+    hud.toast('DISCHARGED FROM VICE GENERAL (-$500)');
+  };
+
   // UI Buttons
   const startPlay = (enterFerrari) => {
     audio.unlock();
@@ -145,10 +161,14 @@ async function boot() {
     if (enterFerrari) {
       player.enterVehicle(heroCar);
       camYaw = heroCar.yaw + Math.PI;
+      camPos.set(heroCar.x + Math.sin(camYaw) * 9, 4.2, heroCar.z + Math.cos(camYaw) * 9);
+      camLook.set(heroCar.x, 1.3, heroCar.z);
       hud.toast('IN FERRARI 458 — DRIVE OCEAN DRIVE OR HIT THE RACE BEACON!');
     } else {
-      camYaw = 0.55;
-      hud.toast('PRESS [F] TO DRIVE THE FERRARI · [TAB] FOR ALL 20 AGENTS');
+      camYaw = 0.25;
+      camPos.set(player.x + Math.sin(camYaw) * 5.4, 2.8, player.z + Math.cos(camYaw) * 5.4);
+      camLook.set(player.x, 1.5, player.z);
+      hud.toast('[1–5]/[Q] WEAPONS · [RMB] AIM · [LMB] FIRE · [F] DRIVE · [TAB] 20 AGENTS');
     }
   };
 
@@ -196,8 +216,15 @@ async function boot() {
       const n = sky.applyPreset(i, world.lampMaterials);
       hud.btnTime.textContent = n;
     },
+    selectWeapon: (idx) => {
+      weapons.selectSlot(idx);
+      player.setEquippedWeapon(weapons.current.id);
+    },
+    toggleWeaponWheel: () => hud.toggleWeaponWheel(null, weapons.getHudState()),
     toggleAgents: () => hud.toggleAgentPanel(),
     setCamMode: (m) => { camMode = m; hud.btnCam.textContent = CAM_LABELS[m]; },
+    fireNow: () => weapons.fire({ camera, player, agentMgr, heroCar, colliders: world.colliders, missions, nowTime: elapsed }),
+    setAiming: (val) => { player.aiming = val; },
     setCameraDirect: (px, py, pz, lx, ly, lz) => {
       camPos.set(px, py, pz);
       camLook.set(lx, ly, lz);
@@ -207,12 +234,13 @@ async function boot() {
     getStats: () => ({
       mode,
       agentCount: agentMgr.agents.length,
-      player: { x: player.x, z: player.z, inCar: !!player.currentVehicle },
+      player: { x: player.x, z: player.z, hp: player.health, inCar: !!player.currentVehicle, weapon: weapons.current.id },
       wanted: missions.wanted,
       cash: missions.cash,
       timePreset: sky.getPresetName(),
       calls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,
+      states: agentMgr.agents.map((a) => `${a.name}:${a.state}`),
     }),
     agents: agentMgr.agents,
   };
@@ -225,37 +253,54 @@ async function boot() {
     const dt = Math.min(clock.getDelta(), 0.05);
     elapsed += dt;
     lastBumpCooldown = Math.max(0, lastBumpCooldown - dt);
+    weapons.update(dt);
+
+    const overlayOpen = hud.isOverlayOpen();
 
     // Hotkeys
-    if (mode === 'playing') {
+    if (mode === 'playing' && !player.dead) {
       if (input.consume('Tab')) hud.toggleAgentPanel();
+      if (input.consume('Escape')) {
+        hud.toggleWeaponWheel(false);
+        hud.elAgentPanel.classList.add('hidden');
+      }
       if (input.consume('KeyT')) cycleTime();
       if (input.consume('KeyV')) cycleCam();
       if (input.consume('KeyM')) toggleMute();
+      if (input.consume('KeyQ') && !player.currentVehicle) {
+        hud.toggleWeaponWheel(null, weapons.getHudState());
+      }
       if (input.consume('KeyH') && player.currentVehicle) {
-        audio.playHorn();
-        if (Math.hypot(player.x - 19, player.z - 0) > -1) {
-          // Nearby police react subtly if you blast horn right next to them at speed
-          const copNear = agentMgr.agents.some(
-            (a) => a.role === 'POLICE' && Math.hypot(a.x - player.x, a.z - player.z) < 16
-          );
-          if (copNear && player.speed > 10) missions.addWanted(1);
+        audio.playHorn(); // Honking no longer falsely triggers Wanted stars!
+      }
+      // Weapon hotkeys 1–5 while on foot
+      if (!player.currentVehicle) {
+        for (let s = 0; s < 5; s++) {
+          if (input.consume(`Digit${s + 1}`)) {
+            weapons.selectSlot(s);
+            player.setEquippedWeapon(weapons.current.id);
+            hud.toggleWeaponWheel(false);
+          }
         }
       }
-      if (input.consume('KeyR') && player.currentVehicle) {
-        // Flip / unstick helper
-        player.currentVehicle.x = HERO_CAR_SPAWN.x;
-        player.currentVehicle.z = HERO_CAR_SPAWN.z;
-        player.currentVehicle.speed = 0;
-        player.currentVehicle.vx = 0;
-        player.currentVehicle.vz = 0;
-        hud.toast('VEHICLE RECOVERED TO OCEAN DRIVE');
+      // R reloads weapon on foot, or recovers car when driving
+      if (input.consume('KeyR')) {
+        if (player.currentVehicle) {
+          player.currentVehicle.x = HERO_CAR_SPAWN.x;
+          player.currentVehicle.z = HERO_CAR_SPAWN.z;
+          player.currentVehicle.speed = 0;
+          player.currentVehicle.vx = 0;
+          player.currentVehicle.vz = 0;
+          hud.toast('VEHICLE RECOVERED TO OCEAN DRIVE');
+        } else {
+          weapons.startReload();
+        }
       }
     }
 
     // Enter / Exit / Hijack vehicle
     let promptText = '';
-    if (mode === 'playing') {
+    if (mode === 'playing' && !player.dead && !overlayOpen) {
       if (player.currentVehicle) {
         if (input.consume('KeyF') || input.consume('KeyE')) {
           player.exitVehicle();
@@ -272,17 +317,39 @@ async function boot() {
             camYaw = nearest.yaw + Math.PI;
             audio.playChime(520);
             if (wasAI) {
-              missions.addWanted(nearest.isPolice ? 2 : 1);
-              hud.toast(nearest.isPolice ? 'VCPD CRUISER STOLEN! (+2★)' : `HIJACKED ${nearest.name.toUpperCase()}!`);
+              missions.addWanted(nearest.isPolice ? 2 : 1, nearest.isPolice ? 'VCPD CRUISER STOLEN' : 'GRAND THEFT AUTO');
             }
           }
         }
       }
     }
 
+    const aiming = mode === 'playing' && !player.currentVehicle && !player.dead && !overlayOpen && input.rightDown && weapons.current.id !== 'unarmed';
+
+    // Handle weapon firing on foot
+    if (mode === 'playing' && !player.currentVehicle && !player.dead && !overlayOpen) {
+      const def = weapons.current;
+      const wantFire = def.auto ? input.leftDown : input.consumeLeftClick();
+      if (wantFire) {
+        const res = weapons.fire({
+          camera,
+          player,
+          agentMgr,
+          heroCar,
+          colliders: world.colliders,
+          missions,
+          nowTime: elapsed,
+        });
+        if (res && res.recoil) {
+          camPitch = Math.min(0.95, camPitch + res.recoil * 0.45);
+          screenShake = Math.max(screenShake, res.recoil * 5.2);
+        }
+      }
+    }
+
     // Update player & driven vehicle
     let throttle = 0;
-    if (mode === 'playing') {
+    if (mode === 'playing' && !player.dead) {
       if (player.currentVehicle) {
         const res = player.currentVehicle.updatePlayerControl(
           dt, input, world.colliders, particles, audio, player.nitro
@@ -290,12 +357,7 @@ async function boot() {
         throttle = res.throttle;
         if (res.hitStrength > 0.25) {
           screenShake = Math.max(screenShake, res.hitStrength * 0.65);
-          if (res.hitStrength > 0.55) {
-            const nearCop = agentMgr.agents.some(
-              (a) => a.role === 'POLICE' && Math.hypot(a.x - player.x, a.z - player.z) < 55
-            );
-            if (nearCop) missions.addWanted(1);
-          }
+          // Scraping a wall or curb NO LONGER calls the police!
         }
         player.x = player.currentVehicle.x;
         player.y = player.currentVehicle.y;
@@ -303,9 +365,9 @@ async function boot() {
         player.yaw = player.currentVehicle.yaw;
         player.speed = Math.abs(player.currentVehicle.speed);
       } else {
-        player.update(dt, input, camYaw, world.colliders);
+        player.update(dt, input, camYaw, world.colliders, aiming);
       }
-    } else if (player.rig) {
+    } else if (player.rig && !player.dead) {
       player.rig.mixer.update(dt);
     }
 
@@ -317,20 +379,39 @@ async function boot() {
       missions.wanted,
       trafficPhase,
       world.colliders,
-      (agent, px, pz) => {
+      (agent, px, pz, playerCharging) => {
         if (lastBumpCooldown > 0) return;
-        lastBumpCooldown = 0.65;
+        lastBumpCooldown = 0.7;
         if (player.currentVehicle) {
           player.currentVehicle.vx += px * 6;
           player.currentVehicle.vz += pz * 6;
-          player.currentVehicle.speed *= 0.65;
+          player.currentVehicle.speed *= 0.68;
           particles.emitSparks((player.x + agent.x) * 0.5, 0.9, (player.z + agent.z) * 0.5, 9);
-          audio.playCrash(0.7);
-          screenShake = 0.45;
-          if (agent.role === 'POLICE') missions.addWanted(1);
-        } else {
-          player.health = Math.max(10, player.health - 8);
+          audio.playCrash(0.68);
+          screenShake = 0.42;
+          // ONLY escalate Wanted if the PLAYER intentionally rammed a police unit!
+          if (agent.role === 'POLICE' && playerCharging) {
+            missions.addWanted(1, 'RAMMED VCPD UNIT');
+          }
+        } else if (agent.role === 'POLICE' && missions.wanted > 0) {
+          player.health = Math.max(0, player.health - 9);
+          hud.flashDamage();
           screenShake = 0.35;
+        }
+      },
+      (cop, dist) => {
+        if (player.dead || missions.wanted <= 0) return;
+        audio.playGunshot('pistol');
+        const hitChance = Math.max(0.18, 0.55 - dist / 80);
+        if (Math.random() < hitChance) {
+          player.health = Math.max(0, player.health - (player.currentVehicle ? 4 : 9));
+          hud.flashDamage();
+          screenShake = Math.max(screenShake, 0.22);
+          if (player.health <= 0) {
+            player.dead = true;
+            hud.setWasted(true);
+            audio.playCrash(0.9);
+          }
         }
       }
     );
@@ -344,7 +425,7 @@ async function boot() {
     sky.update(elapsed, mode === 'playing' ? player : { x: 10, z: -10 });
     world.update(elapsed);
     particles.update(dt);
-    if (mode === 'playing') {
+    if (mode === 'playing' && !player.dead) {
       missions.update(dt, elapsed, player, minCopDist);
     }
 
@@ -362,7 +443,6 @@ async function boot() {
 
     // Camera Update
     if (mode === 'title') {
-      // Iconic sweeping golden-hour aerial view across Ocean Drive, Ferrari, Palms, Art Deco & Ocean!
       const t = elapsed * 0.14;
       const px = 22.8 + Math.sin(t) * 4.5;
       const pz = -10.5 + Math.cos(t * 0.8) * 3.5;
@@ -385,11 +465,10 @@ async function boot() {
       if (inspectTimer <= 0) inspectAgentId = null;
     } else {
       const { dx, dy, wheel } = input.consumeMouse();
-      if (Math.abs(dx) > 0 || Math.abs(dy) > 0) {
-        camYaw -= dx * 0.0055;
-        camPitch = Math.max(0.08, Math.min(0.95, camPitch + dy * 0.0045));
+      if (!overlayOpen && (Math.abs(dx) > 0 || Math.abs(dy) > 0)) {
+        camYaw -= dx * 0.005;
+        camPitch = Math.max(-0.12, Math.min(0.92, camPitch + dy * 0.0042));
       } else if (player.currentVehicle && !input.dragging) {
-        // Gently align chase camera behind moving vehicle
         const behindYaw = player.currentVehicle.yaw + Math.PI;
         let diff = behindYaw - camYaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
@@ -398,43 +477,70 @@ async function boot() {
         camYaw += diff * Math.min(1, dt * (1.8 + speedWeight * 4.0));
       }
 
-      if (wheel !== 0) {
-        camDist = Math.max(4.5, Math.min(18, camDist + wheel * 1.1));
+      if (wheel !== 0 && !overlayOpen) {
+        if (!player.currentVehicle) {
+          weapons.selectSlot(weapons.slotIdx + wheel);
+          player.setEquippedWeapon(weapons.current.id);
+        } else {
+          camDist = Math.max(4.5, Math.min(18, camDist + wheel * 1.1));
+        }
       }
 
       let desiredPos;
       let desiredLook;
       const spd = player.currentVehicle ? Math.abs(player.currentVehicle.speed) : 0;
-      const targetFov = 58 + Math.min(16, spd * 0.36);
-      camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5);
+      const targetFov = aiming ? 44 : 58 + Math.min(16, spd * 0.36);
+      camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 8);
       camera.updateProjectionMatrix();
 
-      if (camMode === 2 && player.currentVehicle) {
-        // Hood / bumper cam
+      if (aiming) {
+        // GTA 6 Over-the-shoulder ADS camera (right shoulder offset looking straight through center crosshair!)
+        const rightX = Math.cos(camYaw);
+        const rightZ = -Math.sin(camYaw);
+        const backX = Math.sin(camYaw) * Math.cos(camPitch);
+        const backZ = Math.cos(camYaw) * Math.cos(camPitch);
+        const dist = 2.65;
+        desiredPos = new THREE.Vector3(
+          player.x + rightX * 0.72 + backX * dist,
+          player.y + 1.62 + Math.sin(camPitch) * dist * 0.75,
+          player.z + rightZ * 0.72 + backZ * dist
+        );
+        desiredLook = new THREE.Vector3(
+          player.x + rightX * 0.55 - backX * 18,
+          player.y + 1.52 - Math.sin(camPitch) * 18,
+          player.z + rightZ * 0.55 - backZ * 18
+        );
+      } else if (camMode === 2 && player.currentVehicle) {
         const fx = Math.sin(player.yaw);
         const fz = Math.cos(player.yaw);
         desiredPos = new THREE.Vector3(player.x + fx * 0.45, player.y + 1.38, player.z + fz * 0.45);
         desiredLook = new THREE.Vector3(player.x + fx * 22, player.y + 1.1, player.z + fz * 22);
       } else if (camMode === 3) {
-        // High aerial drone cam
         desiredPos = new THREE.Vector3(player.x + 12, player.y + 42, player.z + 32);
         desiredLook = new THREE.Vector3(player.x, player.y + 1, player.z);
       } else {
+        const rightX = Math.cos(camYaw);
+        const rightZ = -Math.sin(camYaw);
         const dist = camMode === 1
-          ? (player.currentVehicle ? 5.8 : 4.2)
-          : (player.currentVehicle ? camDist + spd * 0.08 : 6.4);
-        const heightOff = camMode === 1 ? 2.1 : (player.currentVehicle ? 3.1 : 2.5);
+          ? (player.currentVehicle ? 5.8 : 3.6)
+          : (player.currentVehicle ? camDist + spd * 0.08 : 5.4);
+        const shoulder = player.currentVehicle ? 0 : 0.45;
+        const heightOff = camMode === 1 ? 2.1 : (player.currentVehicle ? 3.1 : 2.15);
         desiredPos = new THREE.Vector3(
-          player.x + Math.sin(camYaw) * Math.cos(camPitch) * dist,
+          player.x + rightX * shoulder + Math.sin(camYaw) * Math.cos(camPitch) * dist,
           player.y + heightOff + Math.sin(camPitch) * dist * 0.6,
-          player.z + Math.cos(camYaw) * Math.cos(camPitch) * dist
+          player.z + rightZ * shoulder + Math.cos(camYaw) * Math.cos(camPitch) * dist
         );
-        desiredLook = new THREE.Vector3(player.x, player.y + (player.currentVehicle ? 1.15 : 1.45), player.z);
+        desiredLook = new THREE.Vector3(
+          player.x + rightX * shoulder * 0.85,
+          player.y + (player.currentVehicle ? 1.15 : 1.48),
+          player.z + rightZ * shoulder * 0.85
+        );
       }
 
-      const smooth = camMode === 2 ? 1.0 : Math.min(1, dt * 8.5);
+      const smooth = camMode === 2 ? 1.0 : Math.min(1, dt * (aiming ? 14 : 9));
       camPos.lerp(desiredPos, smooth);
-      camLook.lerp(desiredLook, Math.min(1, dt * 11));
+      camLook.lerp(desiredLook, Math.min(1, dt * (aiming ? 16 : 11)));
 
       if (screenShake > 0.01) {
         camera.position.set(
@@ -461,7 +567,7 @@ async function boot() {
         raceCheckpointIdx: missions.checkpointIdx,
         raceTimer: missions.raceTimer,
         promptText,
-        cameraYaw: camYaw,
+        weaponState: weapons.getHudState(),
       });
     }
 
@@ -494,7 +600,7 @@ function renderContactSheet(renderer, scene, camera, assets, hdri) {
   const inspectKeys = [
     'ferrari', 'car_supercar', 'car_convertible', 'car_coupe', 'car_suv',
     'car_pink_suv', 'car_taxi', 'car_sports_yellow', 'car_police', 'soldier',
-    'michelle', 'char_guard', 'bldg_artdeco_apt', 'bldg_hotel', 'bldg_police',
+    'palm_royal', 'char_guard', 'bldg_artdeco_apt', 'bldg_hotel', 'bldg_police',
     'bldg_gas', 'bldg_lifeguard', 'boat_yacht', 'boat_speed', 'palm_coconut',
   ];
 
@@ -503,7 +609,7 @@ function renderContactSheet(renderer, scene, camera, assets, hdri) {
     const row = Math.floor(i / 5);
     const x = (col - 2) * 8.5;
     const z = (row - 1.5) * 9.5;
-    const obj = k === 'soldier' || k === 'michelle' || k === 'char_guard'
+    const obj = k === 'soldier' || k === 'char_guard'
       ? assets.instantiateAnimated(k, 3.2)?.group
       : assets.instantiateNormalized(k, { maxDim: 5.0 });
     if (obj) {

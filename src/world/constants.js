@@ -24,8 +24,8 @@ export const EW_ROADS = [-140, -70, 0, 70, 140];
 export const BLOCK_COLS = [-160, -90, -20];
 export const BLOCK_ROWS = [-175, -105, -35, 35, 105, 175];
 
-// Player starting spawn on Ocean Drive (clear of Vice Blvd crosswalk)
-export const PLAYER_SPAWN = { x: 25.4, y: 0.2, z: -20.5, yaw: -Math.PI * 0.45 };
+// Player starting spawn on Ocean Drive sidewalk (clear of bus stop & palm trunks)
+export const PLAYER_SPAWN = { x: 23.8, y: 0.2, z: -15.5, yaw: 0.35 };
 export const HERO_CAR_SPAWN = { x: 19.3, y: 0, z: -22.5, yaw: Math.PI }; // facing -Z north along Ocean Drive
 
 // Gas station repair bay (located in Midtown block B, row 2)
@@ -57,7 +57,7 @@ export const CASH_DROPS = [
 
 // Model forward yaw adjustments (verified visually via contact sheet)
 export const MODEL_YAW = {
-  ferrari: 0, // rotated in vehicle rig
+  ferrari: 0,
   car_supercar: 0,
   car_convertible: 0,
   car_coupe: 0,
@@ -78,20 +78,20 @@ export const ROLE_COLORS = {
   VIP: '#f472b6',
 };
 
-// The 20 Autonomous AI Agents Roster
+// The 20 Autonomous AI Agents Roster (all upright rigged walking/jogging/greeting humans!)
 export const AGENT_ROSTER = [
   // 6 Civilians (Ocean Blvd & Midtown sidewalks)
-  { id: 1, name: 'Elena Morales', role: 'CIVILIAN', model: 'michelle', tint: null, x: 25.5, z: -18, patrol: 'sidewalk_ocean' },
+  { id: 1, name: 'Elena Morales', role: 'CIVILIAN', model: 'char_guard', tint: 0xf43f5e, x: 25.5, z: -30, patrol: 'sidewalk_ocean' },
   { id: 2, name: 'Marcus Vega', role: 'CIVILIAN', model: 'char_guard', tint: 0xd97706, x: 25.5, z: 32, patrol: 'sidewalk_ocean' },
-  { id: 3, name: 'Sofia Cruz', role: 'CIVILIAN', model: 'michelle', tint: 0x38bdf8, x: -45, z: -18, patrol: 'sidewalk_midtown' },
+  { id: 3, name: 'Sofia Cruz', role: 'CIVILIAN', model: 'char_guard', tint: 0x38bdf8, x: -45, z: -18, patrol: 'sidewalk_midtown' },
   { id: 4, name: 'Devon Brooks', role: 'CIVILIAN', model: 'char_guard', tint: 0x10b981, x: -45, z: 24, patrol: 'sidewalk_midtown' },
-  { id: 5, name: 'Nadia Patel', role: 'CIVILIAN', model: 'michelle', tint: 0xfb7185, x: 4.5, z: -56, patrol: 'sidewalk_ocean_w' },
+  { id: 5, name: 'Nadia Patel', role: 'CIVILIAN', model: 'char_guard', tint: 0xfb7185, x: 4.5, z: -56, patrol: 'sidewalk_ocean_w' },
   { id: 6, name: 'Carlos Reyes', role: 'CIVILIAN', model: 'char_guard', tint: 0x6366f1, x: 4.5, z: 54, patrol: 'sidewalk_ocean_w' },
 
   // 4 Beachgoers / Joggers (Golden Beach & Boardwalk)
-  { id: 7, name: 'Camila Soto', role: 'BEACHGOER', model: 'michelle', tint: 0xfacc15, x: 35.0, z: -30, patrol: 'boardwalk' },
+  { id: 7, name: 'Camila Soto', role: 'BEACHGOER', model: 'char_guard', tint: 0xfacc15, x: 35.0, z: -30, patrol: 'boardwalk' },
   { id: 8, name: 'Tyler Hayes', role: 'BEACHGOER', model: 'char_guard', tint: 0x06b6d4, x: 35.0, z: 48, patrol: 'boardwalk' },
-  { id: 9, name: 'Maya Lin', role: 'BEACHGOER', model: 'michelle', tint: 0xf97316, x: 52.0, z: -8, patrol: 'beach' },
+  { id: 9, name: 'Maya Lin', role: 'BEACHGOER', model: 'char_guard', tint: 0xf97316, x: 52.0, z: -8, patrol: 'beach' },
   { id: 10, name: 'Jordan Ross', role: 'BEACHGOER', model: 'char_guard', tint: 0xec4899, x: 50.0, z: 68, patrol: 'beach' },
 
   // 4 Traffic Drivers (Real GLB Vehicles on multi-lane road graph)

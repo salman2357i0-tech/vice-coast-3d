@@ -57,13 +57,19 @@ export class MissionManager {
     scene.add(this.raceBeacon);
   }
 
-  addWanted(amount = 1) {
+  addWanted(amount = 1, reason = '') {
     const prev = this.wanted;
     this.wanted = Math.min(5, this.wanted + amount);
     this.wantedCooldown = 14;
     if (this.wanted > prev) {
-      this.hud.toast(`WANTED LEVEL ${this.wanted} — VCPD DISPATCHED`);
+      const label = reason ? `${reason} — ` : '';
+      this.hud.toast(`${label}WANTED ${this.wanted}★`);
     }
+  }
+
+  clearWanted() {
+    this.wanted = 0;
+    this.wantedCooldown = 0;
   }
 
   update(dt, time, player, minCopDist) {

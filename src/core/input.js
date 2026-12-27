@@ -4,6 +4,10 @@ export class InputController {
     this.keys = new Set();
     this.justPressed = new Set();
     this.dragging = false;
+    this.leftDown = false;
+    this.rightDown = false;
+    this.leftJustPressed = false;
+    this.rightJustPressed = false;
     this.lastX = 0;
     this.lastY = 0;
     this.camDeltaX = 0;
@@ -17,7 +21,12 @@ export class InputController {
     window.addEventListener('pointermove', this._onPointerMove);
     window.addEventListener('pointerup', this._onPointerUp);
     domElement.addEventListener('wheel', this._onWheel, { passive: true });
+    domElement.addEventListener('contextmenu', this._onContextMenu);
   }
+
+  _onContextMenu = (e) => {
+    e.preventDefault();
+  };
 
   _onKeyDown = (e) => {
     const code = e.code;
@@ -35,13 +44,23 @@ export class InputController {
   _onBlur = () => {
     this.keys.clear();
     this.dragging = false;
+    this.leftDown = false;
+    this.rightDown = false;
   };
 
   _onPointerDown = (e) => {
-    if (e.button !== 0 && e.button !== 2) return;
-    this.dragging = true;
-    this.lastX = e.clientX;
-    this.lastY = e.clientY;
+    if (e.button === 0) {
+      this.leftDown = true;
+      this.leftJustPressed = true;
+    } else if (e.button === 2) {
+      this.rightDown = true;
+      this.rightJustPressed = true;
+    }
+    if (e.button === 0 || e.button === 1 || e.button === 2) {
+      this.dragging = true;
+      this.lastX = e.clientX;
+      this.lastY = e.clientY;
+    }
   };
 
   _onPointerMove = (e) => {
@@ -57,8 +76,10 @@ export class InputController {
     this.lastY = e.clientY;
   };
 
-  _onPointerUp = () => {
-    this.dragging = false;
+  _onPointerUp = (e) => {
+    if (e.button === 0) this.leftDown = false;
+    if (e.button === 2) this.rightDown = false;
+    if (!this.leftDown && !this.rightDown) this.dragging = false;
   };
 
   _onWheel = (e) => {
@@ -77,6 +98,14 @@ export class InputController {
     return false;
   }
 
+  consumeLeftClick() {
+    if (this.leftJustPressed) {
+      this.leftJustPressed = false;
+      return true;
+    }
+    return false;
+  }
+
   consumeMouse() {
     const dx = this.camDeltaX;
     const dy = this.camDeltaY;
@@ -89,6 +118,8 @@ export class InputController {
 
   endFrame() {
     this.justPressed.clear();
+    this.leftJustPressed = false;
+    this.rightJustPressed = false;
   }
 
   get moveAxis() {
@@ -103,5 +134,6 @@ export class InputController {
     window.removeEventListener('blur', this._onBlur);
     window.removeEventListener('pointermove', this._onPointerMove);
     window.removeEventListener('pointerup', this._onPointerUp);
+    this.dom.removeEventListener('contextmenu', this._onContextMenu);
   }
 }
